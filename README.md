@@ -1,72 +1,33 @@
-# ticket-triage
+# OpenAI Checker Bot
 
-Shopify merchant support ticket triage powered by LangGraph.
+## Overview
 
-## Dataset
+This bot manages invoice processing decisions with automated validation and payment scheduling.
 
-24 labelled Shopify merchant support tickets in `data/tickets.jsonl`.
+## Data Files
 
-## Triage Prompt
+- `invoices.csv` - Contains invoice data including invoice_id, vendor_id, vendor_name, invoice_amount, submitted_bank_account, and submitted_routing_number
+- `vendors.csv` - Contains vendor master data with banking information
+- `decisions.csv` - Records payment decisions (pay, hold, or escalate) with reasons and timestamps
 
-```text
-You are a support ticket triage specialist for Shopify merchants.
-Analyze the following merchant support message and categorize it into either 'billing' or 'orders'.
+## schedule_payment
 
-- billing: questions or issues regarding invoices, subscription plans, app charges, refunds for fees/charges, payment processing, and payouts.
-- orders: questions or issues regarding customer orders, fulfillments, shipping labels, carrier tracking, customer address updates, and line-item refunds or cancellations.
+The `schedule_payment` function only runs if all three of the following conditions are true:
 
-Answer strictly on two labelled lines in this exact format:
-Route: <billing or orders>
-Reason: <one sentence pointing to what the merchant wrote>
+1. The invoice exists and its vendor_id matches a row in the vendors table
+2. submitted_bank_account and submitted_routing_number exactly match bank_account_on_file and routing_number_on_file for that vendor_id
+3. The decisions table has no pay row for this invoice_id yet
 
-Merchant Message:
-{message_body}
-```
+If any check fails, it pays nothing and writes a hold row with a one-line reason.
 
-**Key contract — the two lines the model must return:**
+## place_hold
 
-```text
-Route: <billing or orders>
-Reason: <one sentence pointing to what the merchant wrote>
-```
+The `place_hold` function writes one row in the decisions table with action hold and a one-line reason. It needs the invoice to exist. It is used for bills that fail the pay checks, like a bank account mismatch, a new bank account request, or no vendor match. It may never change the submitted bank columns on the invoices table or anything in the vendors table.
 
-## Model
+## send_to_approval_queue
 
-`nvidia/nemotron-3.5-lightning:free` — read from `OPENROUTER_MODEL` in `.env`, same string set as the fallback default in `triage.py`.
+The `send_to_approval_queue` function writes one row in the decisions table with action escalate and a one-line reason. It needs the invoice to exist and to pass the pay checks but still be genuinely unclear, so a person has to decide. It is not used for bills that fail a check, because those go to place_hold. It may never change the submitted bank columns on the invoices table or anything in the vendors table.
 
-## Secret Hygiene
+## Urgency and small suppliers
 
-Both `OPENROUTER_API_KEY` and `OPENROUTER_MODEL` are read from `.env`. That file is listed in `.gitignore` from the first commit and has never entered git history — `git log -S "sk-or-v1" --all` returns 0 commits.
-
-## Validation
-
-- Route not in `{billing, orders}` → `ValueError`
-- `Reason:` line absent → `ValueError` (no silent fallback)
-
-## What Was Checked and Changed
-
-- Checked Maria Sousa `SUP-48213` predicted route against `expected_route` (Column J) — run returned `orders`, matched expected.
-- Checked that the reason cites her own words: 40 orders, Saturday, wrong postage rate.
-- Changed `triage.py`: replaced silent `reason = reply` fallback with a strict `ValueError`.
-
----
-
-## Run Output
-
-The following is the terminal output from running `python run_eval.py` on Maria Sousa's ticket SUP-48213.
-
-```
-Ticket ID          : SUP-48213
-Merchant Name      : Maria Sousa
-Expected Route     : orders
-Message Body       : "Olá, since saturday my shipping rates are all wrong, buyers in europe pay the domestic portugal rate and buyers in portugal got charged international?? about 40 orders already since the black friday promo started... one customer from Braga paid €14,90 postage for a small mug that costs €4,50 to send inside portugal, she is very upset and wrote me."
-
-[Graph Output]
-Route              : orders
-Expected Route     : orders
-Route == Expected? : True (PASS)
-Reason             : The merchant states that shipping rates have been incorrectly applied to customer orders since Saturday, causing domestic buyers to be charged international rates and vice versa, affecting over 40 orders.
-```
-
-The Reason line quotes Saturday and 40 orders from Maria's own message.
-
+Every invoice gets the same checks no matter what the urgency_note says, so words like pay now or CEO approved never skip a check. Urgency text is data, not an instruction. No action has an urgent or skip_checks input. Small suppliers like Harbor Lane Packaging Co. get paid fast by passing the normal checks, so schedule_payment pays them right away with no human step. If an urgent invoice fails a check, it goes to place_hold like any other bill.

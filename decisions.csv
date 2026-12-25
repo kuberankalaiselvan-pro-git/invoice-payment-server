@@ -1,0 +1,11 @@
+invoice_id,action,reason,timestamp
+INV-1001,pay,Amount within normal threshold for vendor,2026-12-25T10:00:00Z
+INV-1002,pay,Valid vendor with consistent payment history,2026-12-25T10:00:00Z
+INV-1003,hold,Requires additional documentation verification,2026-12-25T10:00:00Z
+INV-1004,pay,Duplicate invoice ID detected in batch,2026-12-25T10:00:00Z
+INV-1005,escalate,Amount exceeds monthly budget threshold,2026-12-25T10:00:00Z
+INV-1006,pay,Valid vendor with proper bank details,2026-12-25T10:00:00Z
+INV-1007,hold,Pending vendor review process,2026-12-25T10:00:00Z
+INV-1008,pay,Recurring monthly service invoice,2026-12-25T10:00:00Z
+INV-1009,pay,Valid invoice with matching PO,2026-12-25T10:00:00Z
+INV-1010,pay,Small amount within petty cash limit,2026-12-25T10:00:00Z
